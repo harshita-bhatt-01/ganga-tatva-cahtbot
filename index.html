@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ganga Tatva Hotel Assistant</title>
+  <style>
+    body {font-family:Arial;margin:20px;background:#f4f6f9;}
+    h2 {color:#1a73e8;text-align:center;}
+    #chat-container {display:none; margin-top:20px;}
+    #chat-body {height:450px;overflow-y:auto;padding:15px;background:white;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,0.1);margin-bottom:10px;}
+    .message {margin:10px 0;padding:12px 16px;border-radius:20px;max-width:80%;word-wrap:break-word;line-height:1.4;}
+    .user {background:#1a73e8;color:white;margin-left:auto;border-bottom-right-radius:4px;}
+    .bot {background:#e0e0e0;color:#333;margin-right:auto;border-bottom-left-radius:4px;}
+    #input-area {display:flex;gap:10px;}
+    #user-input {flex:1;padding:12px;border:1px solid #ddd;border-radius:25px;font-size:16px;outline:none;}
+    #send-btn {background:#1a73e8;color:white;border:none;padding:0 20px;border-radius:25px;cursor:pointer;font-weight:bold;}
+    #popup {position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:white;padding:30px;border-radius:15px;box-shadow:0 5px 20px rgba(0,0,0,0.3);z-index:1000;width:320px;text-align:center;display:none;}
+    #popup h3 {margin:0 0 15px;color:#1a73e8;}
+    #popup input {width:100%;padding:12px;margin:10px 0;border:1px solid #ddd;border-radius:25px;font-size:16px;}
+    #popup button {background:#1a73e8;color:white;border:none;padding:12px 25px;border-radius:25px;cursor:pointer;}
+    #overlay {position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:999;display:none;}
+  </style>
+</head>
+<body>
+
+  <h2>Ganga Tatva Hotel Assistant</h2>
+
+  <!-- CHAT UI (Hidden until pop-up done) -->
+  <div id="chat-container">
+    <div id="chat-body"></div>
+    <div id="input-area">
+      <input type="text" id="user-input" placeholder="Ask about check-in, rooms, parking..." disabled>
+      <button id="send-btn" disabled>Send</button>
+    </div>
+  </div>
+
+  <!-- POP-UP -->
+  <div id="overlay"></div>
+  <div id="popup">
+    <h3 id="popup-title">Welcome!</h3>
+    <input type="text" id="popup-input" placeholder="Enter your name">
+    <button id="popup-submit">Next</button>
+  </div>
+
+  <script>
+    const chatContainer = document.getElementById('chat-container');
+    const chatBody = document.getElementById('chat-body');
+    const userInput = document.getElementById('user-input');
+    const sendBtn = document.getElementById('send-btn');
+    const popup = document.getElementById('popup');
+    const overlay = document.getElementById('overlay');
+    const popupTitle = document.getElementById('popup-title');
+    const popupInput = document.getElementById('popup-input');
+    const popupSubmit = document.getElementById('popup-submit');
+
+    let customer = { name: "", email: "", phone: "" };
+
+    const HOTEL_KNOWLEDGE = {
+      "check-in": "Check-in is at 3:00 PM. Early check-in may be available for $50.",
+      "check-out": "Check-out is at 11:00 AM. Late check-out may be available for $50.",
+      "parking": "Valet parking: $45/night. Self-parking: $35/night.",
+      "pool": "Yes – rooftop infinity pool & family pool, open 7 AM–10 PM.",
+      "pet": "Yes, dogs ≤30 lbs allowed. $75 non-refundable fee per stay.",
+      "breakfast": "Not included. Café Plaza buffet: $28/adult, $14/child.",
+      "wifi": "Free high-speed Wi-Fi everywhere.",
+      "shuttle": "No shuttle. Uber/Lyft from MIA: ~$30.",
+      "cancellation": "Free up to 48 hours before arrival. Within 48h: 1 night charged.",
+      "default": "I don't have that detail right now – please call +1-555-123-4567."
+    };
+
+    function getReply(text) {
+      const lower = text.toLowerCase();
+      if (lower.includes("check-in")) return HOTEL_KNOWLEDGE["check-in"];
+      if (lower.includes("check-out")) return HOTEL_KNOWLEDGE["check-out"];
+      if (lower.includes("parking")) return HOTEL_KNOWLEDGE["parking"];
+      if (lower.includes("pool")) return HOTEL_KNOWLEDGE["pool"];
+      if (lower.includes("pet") || lower.includes("dog")) return HOTEL_KNOWLEDGE["pet"];
+      if (lower.includes("breakfast")) return HOTEL_KNOWLEDGE["breakfast"];
+      if (lower.includes("wifi")) return HOTEL_KNOWLEDGE["wifi"];
+      if (lower.includes("shuttle")) return HOTEL_KNOWLEDGE["shuttle"];
+      if (lower.includes("cancel")) return HOTEL_KNOWLEDGE["cancellation"];
+      return HOTEL_KNOWLEDGE["default"];
+    }
+
+    function addMessage(text, sender) {
+      const div = document.createElement('div');
+      div.className = `message ${sender}`;
+      div.innerHTML = text.replace(/\n/g, '<br>');
+      chatBody.appendChild(div);
+      chatBody.scrollTop = chatBody.scrollHeight;
+      return div;
+    }
+
+    function showPopup(title, placeholder, onSubmit) {
+      popupTitle.textContent = title;
+      popupInput.placeholder = placeholder;
+      popupInput.value = '';
+      popup.style.display = 'block';
+      overlay.style.display = 'block';
+      popupInput.focus();
+
+      popupSubmit.onclick = () => {
+        const value = popupInput.value.trim();
+        if (!value) return;
+        popup.style.display = 'none';
+        overlay.style.display = 'none';
+        onSubmit(value);
+      };
+    }
+
+    function saveToBackend() {
+      fetch('/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer,
+          conversation: Array.from(chatBody.children).map(m => ({
+            sender: m.classList.contains('user') ? 'user' : 'bot',
+            text: m.innerText
+          }))
+        })
+      }).catch(() => {});
+    }
+
+    // === POP-UP FLOW ===
+    window.onload = () => {
+      showPopup("What is your name?", "Enter name", (name) => {
+        customer.name = name;
+        addMessage(`Hello <strong>${name}</strong>! Welcome to <strong>Grand Plaza Hotel</strong>.`, 'bot');
+        showPopup("Your email?", "name@example.com", (email) => {
+          customer.email = email;
+          showPopup("Your phone?", "9876543210", (phone) => {
+            customer.phone = phone;
+            addMessage("Thank you! How can I help?", 'bot');
+
+            // NOW SHOW CHAT & ENABLE INPUT
+            chatContainer.style.display = 'block';
+            userInput.disabled = false;
+            sendBtn.disabled = false;
+            userInput.focus();
+          });
+        });
+      });
+    };
+
+    // === CHAT HANDLER ===
+    function sendMessage() {
+      const msg = userInput.value.trim();
+      if (!msg) return;
+
+      addMessage(msg, 'user');
+      userInput.value = '';
+
+      const typing = addMessage('<i>Typing...</i>', 'bot');
+      setTimeout(() => {
+        if (typing && typing.parentNode) chatBody.removeChild(typing);
+        addMessage(getReply(msg), 'bot');
+        saveToBackend();
+      }, 800);
+    }
+
+    sendBtn.onclick = sendMessage;
+    userInput.onkeypress = e => {
+      if (e.key === 'Enter') sendMessage();
+    };
+  </script>
+</body>
+</html>
